@@ -22,3 +22,27 @@ with torch.no_grad():
     ref = hf.transformer.wte(ids) + hf.transformer.wpe(torch.arange(len(ids)))
 mine = embed(ids, W)
 print("embed ok:", mine.shape, torch.allclose(mine, ref))
+
+def layer_norm(x,weight,bias,eps=1e-5):
+    mean = x.mean(dim=-1, keepdim = True)
+    var = x.var(dim=-1, keepdim = True, unbiased=False)
+    x_hat = (x-mean)/torch.sqrt(var+eps)
+    return x_hat * weight + bias
+
+x = embed(ids, W)
+with torch.no_grad():
+    ref = hf.transformer.h[0].ln_1(x)
+mine = layer_norm(x, W["transformer.h.0.ln_1.weight"], W["transformer.h.0.ln_1.bias"])
+print("layernorm ok:", torch.allclose(mine, ref, atol=1e-5))
+
+def mlp(x,W, layer):
+    p = f"transformer.h.{layer}.mlp."
+    h = x @ W[p + "c_fc.weight"] + W[p+"c_fc.bias"]
+    h = torch.nn.functional.gelu(h, approximate="tanh")
+    return h @ W[p+"c_proj.weight"] + W[p + "c_proj.bias"]
+
+x = embed(ids, W)
+with torch.no_grad():
+    ref = hf.transformer.h[0].mlp(x)
+mine = mlp(x, W, 0)
+print("mlp ok:", torch.allclose(mine, ref, atol=1e-4))
